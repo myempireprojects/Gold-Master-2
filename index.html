@@ -1062,10 +1062,22 @@ const strategy = {
     return 'eq';
   },
 
-  // Active kill-zone session (London / NY)
+  // Active kill-zone sessions: Asian (00–03 UTC), London (07–10 UTC), NY (12–15 UTC)
   sessionOk() {
     const h = new Date().getUTCHours();
-    return (h >= 7 && h <= 11) || (h >= 13 && h <= 17);
+    const asian  = (h >= 0  && h < 3);
+    const london = (h >= 7  && h < 10);
+    const ny     = (h >= 12 && h < 15);
+    return asian || london || ny;
+  },
+
+  // Which session is active (for display)
+  activeSession() {
+    const h = new Date().getUTCHours();
+    if (h >= 0  && h < 3)  return 'ASIAN';
+    if (h >= 7  && h < 10) return 'LONDON';
+    if (h >= 12 && h < 15) return 'NEW YORK';
+    return null;
   },
 
   // Is a candle a "displacement" candle? body ≥ 65% of range, min range threshold
@@ -1404,11 +1416,15 @@ function updatePriceBadges(b, a) {
   if($('tBid')) $('tBid').textContent=b.toFixed(2);
   if($('tAsk')) $('tAsk').textContent=a.toFixed(2);
   if($('tSpread')) $('tSpread').textContent=sp;
-  const h=new Date().getUTCHours(), lon=h>=7&&h<=11, ny=h>=13&&h<=17;
-  const sb=$('sessBadge');
-  if(lon)     { sb.textContent='LONDON'; sb.className='badge badge-session active'; }
-  else if(ny) { sb.textContent='NY';     sb.className='badge badge-session active'; }
-  else        { sb.textContent='OFF-SESSION'; sb.className='badge badge-session'; }
+  const h = new Date().getUTCHours();
+  const asian  = h >= 0  && h < 3;
+  const london = h >= 7  && h < 10;
+  const ny     = h >= 12 && h < 15;
+  const sb = $('sessBadge');
+  if      (asian)  { sb.textContent = 'ASIAN';    sb.className = 'badge badge-session active'; }
+  else if (london) { sb.textContent = 'LONDON';   sb.className = 'badge badge-session active'; }
+  else if (ny)     { sb.textContent = 'NEW YORK'; sb.className = 'badge badge-session active'; }
+  else             { sb.textContent = 'OFF-SESSION'; sb.className = 'badge badge-session'; }
 }
 
 function flashPrice(dir) {
@@ -1864,12 +1880,14 @@ function runStrategy() {
 
   if(bs.signal){
     lastSigMs=now;
-    addSignal('buy','BMS ✓ — Swing swept + BoS up + Price at +OB/+FVG → BUY (HL forming)',mid);
+    const sess = strategy.activeSession() || 'SESSION';
+    addSignal('buy',`[${sess}] BMS ✓ — Swing swept + BoS up + Price at +OB/+FVG → BUY (HL forming)`,mid);
     if(authed) placeLiveTrade('UP', bs.ob);
     else placeDemoTrade('UP');
   } else if(ss.signal){
     lastSigMs=now;
-    addSignal('sell','BMS ✓ — Swing swept + BoS down + Price at -OB/-FVG → SELL (LH forming)',mid);
+    const sess = strategy.activeSession() || 'SESSION';
+    addSignal('sell',`[${sess}] BMS ✓ — Swing swept + BoS down + Price at -OB/-FVG → SELL (LH forming)`,mid);
     if(authed) placeLiveTrade('DOWN', ss.ob);
     else placeDemoTrade('DOWN');
   }
