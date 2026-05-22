@@ -120,8 +120,8 @@ html,body{
   display:flex;align-items:center;
   padding:0 10px;
   flex-shrink:0;
-  height:36px;
-  overflow:hidden; /* NO scroll */
+  height:30px;
+  overflow:hidden;
   gap:0;
 }
 .stat-cell{
@@ -461,33 +461,27 @@ input[type=range]::-webkit-slider-thumb{
   </div>
 </header>
 
-<!-- ── STATS STRIP — single compact row ── -->
+<!-- ── STATS STRIP — single compact row, values only ── -->
 <div class="stats-strip">
   <div class="stat-cell trade-det">
-    <span class="stat-lbl">LAST</span>
     <div class="trade-row">
       <span class="trade-dir none" id="lastTradeDir">—</span>
       <span class="stat-val" id="lastTradeEntry" style="font-size:10px">No trades</span>
     </div>
   </div>
   <div class="stat-cell">
-    <span class="stat-lbl">BAL</span>
     <span class="stat-val au" id="stBal">DEMO</span>
   </div>
   <div class="stat-cell">
-    <span class="stat-lbl">EQUITY</span>
     <span class="stat-val" id="stEquity">—</span>
   </div>
   <div class="stat-cell">
-    <span class="stat-lbl">P&amp;L</span>
     <span class="stat-val" id="stPnL">$0.00</span>
   </div>
   <div class="stat-cell">
-    <span class="stat-lbl">W/L</span>
     <span class="stat-val" id="stWinRate">—</span>
   </div>
   <div class="stat-cell">
-    <span class="stat-lbl">SIG</span>
     <span class="stat-val" id="stSig">0</span>
   </div>
 </div>
@@ -779,10 +773,13 @@ function drawChart() {
   const cW  = W - PAD.l - PAD.r;
   const cH  = H - PAD.t - PAD.b;
 
+  // ── 25% RIGHT MARGIN — candles occupy left 75% of cW ──
+  const CANDLE_AREA_W = Math.floor(cW * 0.75);
+
   const slotW = Math.max(3, Math.min(40, chartCandleW));
   const bodyW = Math.max(1.5, slotW * 0.6);
-  // max candles that fit
-  const maxVisible = Math.max(1, Math.floor(cW / slotW));
+  // max candles that fit in candle area
+  const maxVisible = Math.max(1, Math.floor(CANDLE_AREA_W / slotW));
 
   // clamp offset so we can't scroll past the beginning
   chartOffset = Math.max(0, Math.min(chartOffset, data.length - 1));
@@ -879,11 +876,11 @@ function drawChart() {
   });
 
   // ── CANDLES (MT5 style) ──
-  // Candles fill from RIGHT: newest = right, older = left
+  // Candles fill from RIGHT edge of candle area (75% of cW); right 25% stays empty
   const totalSlots = vis.length;
   vis.forEach((c, i) => {
-    // x position: slot 0 = leftmost visible, slot n-1 = rightmost
-    const x = PAD.l + (i + 0.5) * slotW + (cW - totalSlots * slotW); // right-anchored
+    // right-anchor candles within CANDLE_AREA_W
+    const x = PAD.l + (i + 0.5) * slotW + (CANDLE_AREA_W - totalSlots * slotW);
     const bull = c.close >= c.open;
     const bodyColor = bull ? '#00d4aa' : '#ff4455';
     const wickColor = bull ? 'rgba(0,212,170,0.5)' : 'rgba(255,68,85,0.5)';
@@ -902,23 +899,21 @@ function drawChart() {
     const bodyH   = Math.max(1, Math.abs(openY - closeY));
     ctx.fillStyle = bodyColor;
     ctx.fillRect(x - bodyW / 2, bodyTop, bodyW, bodyH);
-    // Hollow body for bearish (optional MT5 style)
     if (!bull) {
       ctx.strokeStyle = bodyColor; ctx.lineWidth = 0.5;
       ctx.strokeRect(x - bodyW / 2, bodyTop, bodyW, bodyH);
     }
   });
 
-  // ── CURRENT PRICE LINE (green line at right, MT5 style) ──
+  // ── CURRENT PRICE LINE — spans full cW including the 25% right margin ──
   if (mid > 0) {
     const py = toY(mid);
     if (py >= PAD.t && py <= PAD.t + cH) {
       ctx.save();
-      // Dotted line across chart
       ctx.strokeStyle = '#00d4aa'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
       ctx.beginPath(); ctx.moveTo(PAD.l, py); ctx.lineTo(PAD.l + cW, py); ctx.stroke();
       ctx.setLineDash([]);
-      // Price label badge (gold, MT5 style)
+      // Price badge sits in the right-axis gutter
       const lx = PAD.l + cW + 2;
       ctx.fillStyle = '#f5a623';
       ctx.fillRect(lx, py - 9, 58, 18);
@@ -934,8 +929,8 @@ function drawChart() {
   ctx.fillStyle = '#3a3a58'; ctx.font = '8px "Space Mono"'; ctx.textAlign = 'center';
   vis.forEach((c, i) => {
     if (i % step === 0 || i === vis.length - 1) {
-      const x = PAD.l + (i + 0.5) * slotW + (cW - totalSlots * slotW);
-      if (x < PAD.l || x > PAD.l + cW) return;
+      const x = PAD.l + (i + 0.5) * slotW + (CANDLE_AREA_W - totalSlots * slotW);
+      if (x < PAD.l || x > PAD.l + CANDLE_AREA_W) return;
       const d = new Date(c.epoch * 1000);
       ctx.fillText(d.toUTCString().slice(17, 22), x, H - 6);
     }
@@ -983,12 +978,11 @@ function drawChart() {
       return;
     }
     if (!chartIsDragging || e.touches.length !== 1) return;
-    const deltaX = chartDragStartX - e.touches[0].clientX;
-    // How many candles that represents
+    const deltaX = e.touches[0].clientX - chartDragStartX; // drag right = scroll right (older candles)
     const slotW = Math.max(3, chartCandleW);
     const deltaC = Math.round(deltaX / slotW);
     const data = candles[currentTF];
-    chartOffset = Math.max(0, Math.min(chartDragStartOffset + deltaC, (data.length || 1) - 1));
+    chartOffset = Math.max(0, Math.min(chartDragStartOffset - deltaC, (data.length || 1) - 1));
     drawChart();
     e.preventDefault();
   }, { passive: false });
@@ -1006,11 +1000,11 @@ function drawChart() {
   });
   window.addEventListener('mousemove', e => {
     if (!chartIsDragging) return;
-    const deltaX = chartDragStartX - e.clientX;
+    const deltaX = e.clientX - chartDragStartX; // drag right = see older candles (natural)
     const slotW = Math.max(3, chartCandleW);
     const deltaC = Math.round(deltaX / slotW);
     const data = candles[currentTF];
-    chartOffset = Math.max(0, Math.min(chartDragStartOffset + deltaC, (data.length || 1) - 1));
+    chartOffset = Math.max(0, Math.min(chartDragStartOffset - deltaC, (data.length || 1) - 1));
     drawChart();
   });
   window.addEventListener('mouseup', () => {
